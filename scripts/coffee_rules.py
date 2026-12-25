@@ -96,10 +96,10 @@ def show_offer(offer: dict) -> dict:
     if (m := re.search(r"(?<![第\d])(\d+)\s*([杯支瓶包])\s*([\d,]+)元", note)) and int(m[1]) > 1:
         paid, count, unit = _yuan(m[3] + "元"), int(m[1]), m[2]
         if m.start() == 0:
-            note = f"付{_money(paid)}拿{count}{unit}" + note[m.end():]
+            note = f"共{_money(paid)} > {count}{unit}" + note[m.end():]
     elif (m := re.search(r"雙杯組([\d,]+)元", note)):
         paid, count, unit = _yuan(m[1] + "元"), 2, "杯"
-        note = f"付{_money(paid)}拿2杯"
+        note = f"共{_money(paid)} > 2杯"
     else:
         if (m := re.search(r"買\s*([\d一二兩]+)\s*送\s*([\d一二兩]+)", note)):
             buy, free = (int({"一": 1, "二": 2, "兩": 2}.get(x, x)) for x in m.groups())
@@ -110,7 +110,7 @@ def show_offer(offer: dict) -> dict:
         if paid and price and abs(paid / count - price) > 1:
             paid = None                          # 和新聞寫的對不上，不硬算
         if paid:
-            note = f"{note[:m.end()]}・付{_money(paid)}拿{count}{unit}{note[m.end():]}"
+            note = f"{note[:m.end()]}・共{_money(paid)} > {count}{unit}{note[m.end():]}"
     if paid:
         offer["優惠價"] = f"平均每{unit}{_money(paid / count)}"
     elif (m := re.fullmatch(r"(?:單[杯支]|特價|優惠價|組合價|(?:特大杯)?單一價)?([\d,]+)元([，（ ].*)?", note)) \
@@ -123,6 +123,8 @@ def show_offer(offer: dict) -> dict:
     elif price and unit == "杯" and re.search(r"第[2二]杯(半價|\d折)|買\s*\S+\s*送", note):
         offer["優惠價"] = f"平均每杯{_money(price)}"
     offer["說明"] = note
+    for key in ("說明", "原價", "優惠價"):        # 千位以上的金額加千分號
+        offer[key] = re.sub(r"(?<![\d,.])\d{4,}(?=(?:\.\d+)?元)", lambda m: f"{int(m[0]):,}", offer.get(key, ""))
     return offer
 
 
