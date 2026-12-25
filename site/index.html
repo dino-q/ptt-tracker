@@ -923,7 +923,7 @@ function summarizeCoffeePeriod(channels) {
     while ((m = re.exec(ch.期間 || ""))) dates.push([+m[1], +m[2]]);
   }
   if (!dates.length) return "";
-  const key = d => d[0] * 100 + d[1];
+  const key = d => +coffeeMD(d[0], d[1]);   // 用最近的年份比，跨年才不會變成 1/1～12/31
   dates.sort((a, b) => key(a) - key(b));
   const fmt = d => `${d[0]}/${d[1]}`;
   const first = fmt(dates[0]), last = fmt(dates[dates.length - 1]);

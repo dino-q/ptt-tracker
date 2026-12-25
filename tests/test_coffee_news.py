@@ -100,6 +100,50 @@ class CoffeeNewsTests(unittest.TestCase):
                          ["7-ELEVEN", "全家", "萊爾富", "OKmart", "美廉社", "全聯福利中心", "路易莎咖啡",
                           "麥當勞", "CoCo都可", "麗寶樂園", "星巴克", "85度C"])
 
+    def merged(self, *sources):
+        """sources 由新到舊；每個是 [(名稱, 管道, 期間, [(品項, 說明, 原價, 優惠價)])]。"""
+        arts = [{"article": {"url": f"https://www.nownews.com/news/{6900000 - i}"}, "通路": [
+            {"名稱": n, "管道": v, "期間": p, "優惠": [dict(zip(("品項", "說明", "原價", "優惠價"), o)) for o in offers]}
+            for n, v, p, offers in chans]} for i, chans in enumerate(sources)]
+        return c.merge_articles(arts)["通路"]
+
+    def test_line_gift_belongs_to_711_and_undated_keeps_newest_only(self):
+        rows = self.merged([("7-ELEVEN", "LINE禮物", "", [("拿鐵", "買1送1", "85元", "42元")])],
+                           [("LINE禮物（7-11電子票券）", "LINE禮物", "", [("拿鐵", "買1送1", "85元", "43元"), ("舊品", "買1送1", "", "")])])
+        self.assertEqual([(r["名稱"], [o["優惠價"] for o in r["優惠"]]) for r in rows], [("7-ELEVEN", ["42元"])])
+
+    def test_dates_are_written_so_expiry_can_be_read(self):
+        for raw, want in {"即日起至12/30": "即日起至12月30日", "12/1-2027/1/3": "12月1日-2027年1月3日",
+                          "12月20日、25日、26日": "12月20日、12月25日、12月26日", "12月18日至22日": "12月18日至12月22日",
+                          "12月": "12月1日至12月31日", "每周一、二": "每周一、二",
+                          "11月25日至12月22日（21:00~24:00）": "11月25日至12月22日（21:00~24:00）"}.items():
+            self.assertEqual(c.coffee_rules.period_text(raw), want)
+
+    def test_reworded_duplicates_collapse_but_real_differences_stay(self):
+        rows = self.merged(
+            [("全家", "APP", "12月9日至2027年1月5日", [("美式", "買5送5", "45元", "23元"), ("美式", "買10送10", "45元", "23元")])],
+            [("全家", "", "12月9日至1月5日", [("美式", "買5送5，5折", "45元", "23元"), ("可可", "買1送1", "55元", "28元")]),
+             ("全家", "門市", "12月1日至12月2日", [("美式", "買5送5", "45元", "23元")])])
+        self.assertEqual([(r["管道"], [o["說明"] for o in r["優惠"]]) for r in rows],
+                         [("APP", ["買5送5", "買10送10", "買1送1"]), ("門市", ["買5送5"])])
+
+    def test_single_day_differs_from_until_and_remaining_days_merge(self):
+        rows = self.merged(
+            [("85度C", "", "即日起至12月25日", [("蛋糕", "2入359元", "", "359元")]),
+             ("全家", "門市", "12月25日、12月26日", [("熱茶", "29元", "40元", "")])],
+            [("85度C", "", "12月25日", [("美式", "第2杯半價", "", "56元")]),
+             ("全家", "門市", "12月20日、25日、26日", [("熱茶", "29元，7.3折", "40元", "29元")])])
+        self.assertEqual([(r["名稱"], r["期間"], len(r["優惠"])) for r in rows],
+                         [("全家", "12月25日、12月26日", 1), ("85度C", "即日起至12月25日", 1), ("85度C", "12月25日", 1)])
+
+    def test_bundle_total_becomes_price_per_cup(self):
+        price = lambda note, orig, p: c.coffee_rules.offer_price({"品項": "x", "說明": note, "原價": orig, "優惠價": p})["優惠價"]
+        self.assertEqual(price("67杯2027元，5.5折", "55元", "2027元"), "30.3元")
+        self.assertEqual(price("第二杯30元", "75元", "105元"), "52.5元")
+        self.assertEqual(price("2杯99元", "80元", "45元"), "45元")
+        self.assertEqual(price("第2杯28元", "", "28元"), "28元")
+        self.assertEqual(price("買大送大", "", "799元起"), "799元起")
+
     def test_one_failure_does_not_drop_other_source(self):
         candidates = [{"url": f"https://www.nownews.com/news/{n}", "title": "咖啡優惠"} for n in [6886549, 6885855]]
         with patch.object(c, "find_articles", return_value=candidates), patch.object(c, "article_document", side_effect=[OSError("offline"), {"text": "source", "published": "2026-10-25T08:00:00+08:00"}]), patch.object(c, "extract", return_value={"通路": [{"名稱": "全家", "優惠": [{"品項": "拿鐵"}]}]}), patch.object(c, "_refresh_log"):

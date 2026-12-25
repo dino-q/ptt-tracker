@@ -32,6 +32,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 # ♻️ 沿用共用的 Gemini 呼叫層（金鑰／重試／備援模型）
+import coffee_rules
 import gemini_client
 from server import _refresh_log
 from datetime import datetime, timezone, timedelta
@@ -118,6 +119,9 @@ PROMPT = (
     "- **同一家超商的不同管道不可以合併**：門市價、APP 價、LINE禮物價常常不一樣，"
     "照文章的分段各自成為一筆（名稱相同、管道不同）\n"
     "- 路易莎那種「出示會員頁面」的，管道填『會員』\n"
+    "- 名稱欄只填店名。「LINE禮物（7-11電子票券）」的名稱是『7-ELEVEN』、管道是『LINE禮物』\n"
+    "- 日期一律寫成『M月D日』，例如 12/20、25 要寫『12月20日、12月25日』\n"
+    "- 優惠價填平均一杯的價格；多杯組合只寫總價時，總價放在說明\n"
     "- 品項寫完整（例如「特選美式／特選拿鐵」而不是「美式」）\n"
     "- 原價／優惠價照文章寫的抄，沒寫就留空字串，不要自己算\n"
     "- 只寫文章真的有的內容，不要推測；廣告、推薦閱讀、記者署名一律不要收\n"
@@ -281,31 +285,11 @@ def channel_rank(name: str) -> int:
 
 
 def merge_articles(articles: list[dict]) -> dict:
-    """保留每篇原始抽取，依通路／管道／期間合併，完全相同優惠只顯示一次。"""
+    """保留每篇原始抽取，依通路／管道／期間合併；整理規則見 coffee_rules。"""
     articles = sorted(articles, key=lambda a: int(ARTICLE_RE.fullmatch(a["article"]["url"]).group(1)), reverse=True)[:16]
-    channels, groups, seen = [], {}, set()
-    for source in articles:
-        for original in source.get("通路", []):
-            ch = dict(original)
-            name = ch.get("名稱", "").strip()
-            ch["名稱"] = {"全家便利商店": "全家", "7-11": "7-ELEVEN", "統一超商": "7-ELEVEN",
-                          "85度Ｃ": "85度C", "85°C": "85度C"}.get(name, name)
-            ch["期間"] = ch.get("期間") or source.get("活動期間", "")
-            key = tuple(ch.get(k, "").strip() for k in ("名稱", "管道", "期間"))
-            offers = []
-            for offer in ch.get("優惠", []):
-                identity = (key, json.dumps(offer, sort_keys=True, ensure_ascii=False))
-                if identity not in seen:
-                    seen.add(identity)
-                    offers.append(offer)
-            if not offers:
-                continue
-            if key in groups:
-                groups[key]["優惠"].extend(offers)
-            else:
-                ch["優惠"] = offers
-                groups[key] = ch
-                channels.append(ch)
+    channels = coffee_rules.tidy([
+        (i, {**ch, "期間": ch.get("期間") or source.get("活動期間", "")})
+        for i, source in enumerate(articles) for ch in source.get("通路", [])])
     # App 的通路卡片與捷徑都依資料首次出現順序建立，所以在這裡排好就好。
     channels.sort(key=lambda ch: channel_rank(ch["名稱"]))
     return {"updated_at": datetime.now(TAIPEI).strftime("%Y-%m-%d %H:%M"),

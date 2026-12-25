@@ -170,6 +170,11 @@
 
 ## 咖啡情報（🆕 2026-09-04）
 
+### 2026-12-25 整理規則（`scripts/coffee_rules.py`，純函式、不連網）
+- 🆕 `tidy`：取代 `merge_articles` 內「完全相同才去重」的舊邏輯（擋不住寫法差異）。同店／管道／期間以最新一篇為準；沒寫期限的只留最新一篇。
+- 🆕 `store_name`／`period_text`／`period_key`／`offer_price`／`same_offer`：統一店名、日期（前端只認「M月D日」）、平均每杯價。新的店名別名加在 `ALIASES`。
+- `articles` 保留 AI 原始抽取，改規則後用 `merge_articles(d["articles"])` 就能重算，不花 Gemini 額度。
+
 ### 2026-12-25 超商固定排最前
 - 🆕 `channel_rank`：`merge_articles` 原本只固定星巴克與 85度C，綜合優惠新聞的速食與樂園會插到超商前面。順序改為 7-ELEVEN、全家、萊爾富、OKmart → 超市 → 咖啡店 → 其他餐飲 → 遊樂園 → 星巴克 → 85度C。新增店家要固定位置時改 `CHANNEL_ORDER`。
 
