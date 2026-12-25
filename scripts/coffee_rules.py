@@ -68,6 +68,64 @@ def offer_price(offer: dict) -> dict:
     return offer
 
 
+DRINK_RE = re.compile(r"杯|飲|Tea|美式|拿鐵|咖啡|茶|歐蕾|那堤|可可|摩卡|卡布|星冰樂|星沁爽|奶青|撞奶|濃湯|"
+                      r"瑪奇朵|馥芮白|酷繽|冰磚|檸|柳丁|繽球|纖球|戀乳|芋仔|如蕉")
+FOOD_RE = re.compile(r"雪糕|威化|餅|甜筒|泡芙|大福|茶葉蛋|葡萄杯|麵包|蛋糕|雞塊|薯|堡|披薩|套餐|熱狗")
+
+
+def _money(value: float) -> str:
+    return f"{value:.1f}".removesuffix(".0") + "元"
+
+
+def _yuan(text: str) -> float | None:
+    m = re.fullmatch(r"([\d,]+(?:\.\d+)?)元", text or "")
+    return float(m[1].replace(",", "")) if m else None
+
+
+def show_offer(offer: dict) -> dict:
+    """顯示用寫法：說明寫「實際要付多少、拿幾杯」，優惠價寫「平均每杯」；買一杯就有的特價不寫平均。
+
+    只在算得出來時才改寫；新聞沒給原價、或算出來和新聞寫的對不上，就照原文，不硬算。
+    """
+    offer = dict(offer)
+    item, original, price = offer.get("品項", ""), _yuan(offer.get("原價")), _yuan(offer.get("優惠價"))
+    note = re.sub(r"[，,]\s*\d(?:\.\d+)?折(?=$|[，,（ ])", "", offer.get("說明", ""))
+    note = re.sub(r"（平均每[杯支].*?）|（特價為2杯均價）|，特價為2杯均價", "", note).strip()
+    unit = "支" if "霜淇淋" in item else "份" if FOOD_RE.search(item) or not DRINK_RE.search(item) else "杯"
+    paid = count = None
+    if (m := re.search(r"(?<![第\d])(\d+)\s*([杯支瓶包])\s*([\d,]+)元", note)) and int(m[1]) > 1:
+        paid, count, unit = _yuan(m[3] + "元"), int(m[1]), m[2]
+        if m.start() == 0:
+            note = f"付{_money(paid)}拿{count}{unit}" + note[m.end():]
+    elif (m := re.search(r"雙杯組([\d,]+)元", note)):
+        paid, count, unit = _yuan(m[1] + "元"), 2, "杯"
+        note = f"付{_money(paid)}拿2杯"
+    else:
+        if (m := re.search(r"買\s*([\d一二兩]+)\s*送\s*([\d一二兩]+)", note)):
+            buy, free = (int({"一": 1, "二": 2, "兩": 2}.get(x, x)) for x in m.groups())
+            count = buy + free
+            paid = original * buy if original else price * 2 if price and count == 2 else None
+        elif original and (m := re.search(r"第[2二]杯(\d+)元|(\d+)元多一杯", note)):
+            paid, count = original + int(m[1] or m[2]), 2
+        if paid and price and abs(paid / count - price) > 1:
+            paid = None                          # 和新聞寫的對不上，不硬算
+        if paid:
+            note = f"{note[:m.end()]}・付{_money(paid)}拿{count}{unit}{note[m.end():]}"
+    if paid:
+        offer["優惠價"] = f"平均每{unit}{_money(paid / count)}"
+    elif (m := re.fullmatch(r"(?:單[杯支]|特價|優惠價|組合價|(?:特大杯)?單一價)?([\d,]+)元([，（ ].*)?", note)) \
+            and (price is None or price == _yuan(m[1] + "元")) and not offer.get("優惠價", "").endswith("起"):
+        offer["優惠價"] = m[1] + "元"             # 單買就有的特價
+        rest = (m[2] or "").strip("， ")
+        note = ("單杯特價" if unit == "杯" else "特價") + ("，" if rest and rest[0] != "（" else "") + rest
+    elif price and re.search(r"第[2二]杯\d+元", note):
+        offer["優惠價"] = ""                      # 這是第 2 杯的價錢，不是一杯的價錢
+    elif price and unit == "杯" and re.search(r"第[2二]杯(半價|\d折)|買\s*\S+\s*送", note):
+        offer["優惠價"] = f"平均每杯{_money(price)}"
+    offer["說明"] = note
+    return offer
+
+
 def _item(offer: dict) -> str:
     return re.sub(r"（.*?）|\(.*?\)|任選|[\s／/、]", "", offer.get("品項", ""))
 
@@ -123,4 +181,5 @@ def tidy(channels: list[tuple[int, dict]]) -> list[dict]:
     out = [g for g in groups.values() if g["優惠"]]
     for g in out:
         del g["_src"]
+        g["優惠"] = [show_offer(o) for o in g["優惠"]]
     return out
