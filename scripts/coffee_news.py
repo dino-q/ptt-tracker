@@ -260,6 +260,26 @@ def extract(text: str, title: str) -> dict | None:
         return None
 
 
+#: 顯示順序（2026-12-25 Dino 定）：超商固定最前，再來超市、咖啡店、其他餐飲、遊樂園，
+#: 星巴克倒數第二、85度C 最後。綜合優惠新聞常混進速食與樂園，不能讓它們把超商擠到後面。
+CHANNEL_ORDER = [re.compile(p, re.I) for p in (
+    r"^(7-ELEVEN|7-11)", r"^全家", r"^萊爾富", r"^OK", r"7-11|7-ELEVEN",
+    r"^美廉社", r"^全聯", r"^家樂福",
+    r"咖啡|路易莎|cama",
+)]
+PARK_RE = re.compile(r"樂園|遊樂|世界|莊園|小人國|六福村|尖山埤|九族")
+
+
+def channel_rank(name: str) -> int:
+    """通路顯示順位，愈小愈前面；同順位由穩定排序保留原順序。"""
+    if name in ("星巴克", "85度C"):
+        return 200 + (name == "85度C")
+    for rank, pattern in enumerate(CHANNEL_ORDER):
+        if pattern.search(name):
+            return rank
+    return 101 if PARK_RE.search(name) else 100
+
+
 def merge_articles(articles: list[dict]) -> dict:
     """保留每篇原始抽取，依通路／管道／期間合併，完全相同優惠只顯示一次。"""
     articles = sorted(articles, key=lambda a: int(ARTICLE_RE.fullmatch(a["article"]["url"]).group(1)), reverse=True)[:16]
@@ -286,8 +306,8 @@ def merge_articles(articles: list[dict]) -> dict:
                 ch["優惠"] = offers
                 groups[key] = ch
                 channels.append(ch)
-    # App 的通路卡片與捷徑都依資料首次出現順序建立；其他通路維持原順序。
-    channels.sort(key=lambda ch: {"星巴克": 1, "85度C": 2}.get(ch["名稱"], 0))
+    # App 的通路卡片與捷徑都依資料首次出現順序建立，所以在這裡排好就好。
+    channels.sort(key=lambda ch: channel_rank(ch["名稱"]))
     return {"updated_at": datetime.now(TAIPEI).strftime("%Y-%m-%d %H:%M"),
             "article": articles[0]["article"], "articles": articles,
             "活動期間": "", "通路": channels}

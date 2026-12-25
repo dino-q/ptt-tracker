@@ -89,6 +89,17 @@ class CoffeeNewsTests(unittest.TestCase):
         self.assertEqual(sum(len(ch["優惠"]) for ch in result["通路"]), 3)
         self.assertEqual(len(sources[1]["通路"][0]["優惠"]), 1)
 
+    def test_convenience_stores_stay_first_when_mixed_article_is_newest(self):
+        def source(n, names):
+            return {"article": {"url": f"https://www.nownews.com/news/{n}"},
+                    "通路": [{"名稱": x, "期間": "12月", "優惠": [{"品項": "拿鐵"}]} for x in names]}
+        result = c.merge_articles([
+            source(6903521, ["85度C", "星巴克", "麗寶樂園", "麥當勞", "CoCo都可"]),
+            source(6900000, ["路易莎咖啡", "全聯福利中心", "美廉社", "OKmart", "萊爾富", "全家便利商店", "7-11"])])
+        self.assertEqual([ch["名稱"] for ch in result["通路"]],
+                         ["7-ELEVEN", "全家", "萊爾富", "OKmart", "美廉社", "全聯福利中心", "路易莎咖啡",
+                          "麥當勞", "CoCo都可", "麗寶樂園", "星巴克", "85度C"])
+
     def test_one_failure_does_not_drop_other_source(self):
         candidates = [{"url": f"https://www.nownews.com/news/{n}", "title": "咖啡優惠"} for n in [6886549, 6885855]]
         with patch.object(c, "find_articles", return_value=candidates), patch.object(c, "article_document", side_effect=[OSError("offline"), {"text": "source", "published": "2026-10-25T08:00:00+08:00"}]), patch.object(c, "extract", return_value={"通路": [{"名稱": "全家", "優惠": [{"品項": "拿鐵"}]}]}), patch.object(c, "_refresh_log"):
